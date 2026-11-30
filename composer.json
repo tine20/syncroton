@@ -2,7 +2,7 @@
     "name": "syncroton/syncroton",
     "type": "library",
     "description": "Library to sync mobile devices",
-    "homepage": "http://www.syncroton.org",
+    "homepage": "https://github.com/tine20/syncroton/",
     "license": "LGPL-3",
     "repositories": [{
         "type": "git",

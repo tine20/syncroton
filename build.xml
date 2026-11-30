@@ -2,7 +2,7 @@
 <!-- ==================================================  -->
 <!-- Build Definition for Syncroton                      -->
 <!--                                                     -->
-<!-- http://www.syncroton.org                            -->
+<!-- https://github.com/tine20/syncroton/                -->
 <!-- ==================================================  -->
 <project name="syncroton" description="Syncroton build file" default="phpunit">
 
