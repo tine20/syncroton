@@ -32,6 +32,9 @@ class Syncroton_Wbxml_Dtd_ActiveSync_CodePage8 extends Syncroton_Wbxml_Dtd_Activ
         'Status'                  => 0x0b,
         'UserResponse'            => 0x0c,
         'Version'                 => 0x0d, // not used anymore
-        'InstanceId'              => 0x0e
+        'InstanceId'              => 0x0e,
+        'ProposedStartTime'       => 0x10,
+        'ProposedEndTime'         => 0x11,
+        'SendResponse'            => 0x12
     ];
 }

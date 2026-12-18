@@ -44,6 +44,7 @@ class Syncroton_Wbxml_Dtd_ActiveSync
     const CODEPAGE_EMAIL2            = 22;
     const CODEPAGE_NOTES             = 23;
     const CODEPAGE_RIGHTSMANAGEMENT  = 24;
+    const CODEPAGE_FIND              = 25;
     
     /**
      * variable to hold currently active codepage

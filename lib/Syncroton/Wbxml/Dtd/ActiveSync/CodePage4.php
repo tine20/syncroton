@@ -69,6 +69,7 @@ class Syncroton_Wbxml_Dtd_ActiveSync_CodePage4 extends Syncroton_Wbxml_Dtd_Activ
         'IsLeapMonth'             => 0x38,
         'FirstDayOfWeek'          => 0x39,
         'OnlineMeetingConfLink'   => 0x3a,
-        'OnlineMeetingExternalLink' => 0x3b
+        'OnlineMeetingExternalLink' => 0x3b,
+        'ClientUid'               => 0x3c
     ];
 }
