@@ -53,7 +53,7 @@ class Syncroton_Model_Event extends Syncroton_Model_AXMLEntry
             'dtStamp'                   => ['type' => 'datetime'],
             'endTime'                   => ['type' => 'datetime'],
             'exceptions'                => ['type' => 'container', 'childElement' => 'exception', 'class' => 'Syncroton_Model_EventException'],
-            'location'                  => ['type' => 'string'],
+            'location'                  => ['type' => 'string', 'supportedUntil' => '14.1'],
             'meetingStatus'             => ['type' => 'number'],
             'onlineMeetingConfLink'     => ['type' => 'string'],
             'onlineMeetingExternalLink' => ['type' => 'string'],

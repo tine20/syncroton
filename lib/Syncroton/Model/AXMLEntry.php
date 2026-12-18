@@ -64,6 +64,13 @@ abstract class Syncroton_Model_AXMLEntry extends Syncroton_Model_AEntry implemen
             if (version_compare($device->acsversion, $elementVersion, '<')) {
                 continue;
             }
+
+            // removed in a later protocol version: supportedUntil is the last version with the element, e.g.
+            // calendar:Location (14.1) - 16.0 has airsyncbase:Location instead
+            if (isset($elementProperties['supportedUntil'])
+                    && version_compare($device->acsversion, $elementProperties['supportedUntil'], '>')) {
+                continue;
+            }
             
             $nameSpace = 'uri:' . $nameSpace;
             

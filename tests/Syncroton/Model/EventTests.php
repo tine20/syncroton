@@ -166,5 +166,42 @@ class Syncroton_Model_EventTests extends Syncroton_Model_ATestCase
         $encoder = new Syncroton_Wbxml_Encoder($outputStream, 'UTF-8', 3);
         $encoder->encode($testDoc);
     }
-    
+
+    /**
+     * calendar:Location is a string up to 14.1 - 16.0 has airsyncbase:Location instead
+     */
+    public function testAppendXmlLocationSupportedUntil141()
+    {
+        foreach (['14.1' => 1, '16.0' => 0, '16.1' => 0] as $version => $expected) {
+            $imp     = new DOMImplementation();
+            $dtd     = $imp->createDocumentType('AirSync', "-//AIRSYNC//DTD AirSync//EN", "http://www.microsoft.com/");
+            $testDoc = $imp->createDocument('uri:AirSync', 'Sync', $dtd);
+            $appData = $testDoc->documentElement->appendChild($testDoc->createElementNS('uri:AirSync', 'ApplicationData'));
+
+            $event = new Syncroton_Model_Event(array(
+                'subject'    => 'location test',
+                'location'   => 'Hamburg',
+                'startTime'  => new DateTime('2026-12-18 10:00:00', new DateTimeZone('UTC')),
+                'endTime'    => new DateTime('2026-12-18 11:00:00', new DateTimeZone('UTC')),
+                'exceptions' => array(new Syncroton_Model_EventException(array(
+                    'exceptionStartTime' => new DateTime('2026-12-25 10:00:00', new DateTimeZone('UTC')),
+                    'location'           => 'Berlin',
+                ))),
+            ));
+
+            $this->_testDevice->acsversion = $version;
+            $event->appendXML($appData, $this->_testDevice);
+
+            $xpath = new DomXPath($testDoc);
+            $xpath->registerNamespace('AirSync', 'uri:AirSync');
+            $xpath->registerNamespace('Calendar', 'uri:Calendar');
+
+            $nodes = $xpath->query('//AirSync:Sync/AirSync:ApplicationData/Calendar:Location');
+            $this->assertEquals($expected, $nodes->length, $version . ': ' . $testDoc->saveXML());
+            $nodes = $xpath->query('//AirSync:Sync/AirSync:ApplicationData/Calendar:Exceptions/Calendar:Exception/Calendar:Location');
+            $this->assertEquals($expected, $nodes->length, $version . ': ' . $testDoc->saveXML());
+            $nodes = $xpath->query('//AirSync:Sync/AirSync:ApplicationData/Calendar:Subject');
+            $this->assertEquals(1, $nodes->length, $version . ': ' . $testDoc->saveXML());
+        }
+    }
 }
