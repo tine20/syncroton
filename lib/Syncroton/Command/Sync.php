@@ -275,6 +275,8 @@ class Syncroton_Command_Sync extends Syncroton_Command_Wbxml
                 'forceAdd'         => [],
                 'forceChange'      => [],
                 'toBeFetched'      => [],
+                // results of changes / deletes of single occurrences (16.0: airsyncbase:InstanceId)
+                'instances'        => [],
             ];
             
             // handle incoming data
@@ -328,6 +330,12 @@ class Syncroton_Command_Sync extends Syncroton_Command_Wbxml
                 foreach ($changes as $change) {
                     $serverId = (string)$change->ServerId;
                     
+                    if (isset($change->children('uri:AirSyncBase')->InstanceId)) {
+                        // 16.0: change of one occurrence of the series
+                        $this->_updateInstance($dataController, $collectionData, $dataClass, $change, $clientModifications);
+                        continue;
+                    }
+
                     try {
                         $dataController->updateEntry($collectionData->collectionId, $serverId, new $dataClass($change->ApplicationData));
                         $clientModifications['changed'][$serverId] = self::STATUS_SUCCESS;
@@ -358,6 +366,12 @@ class Syncroton_Command_Sync extends Syncroton_Command_Wbxml
                 foreach ($deletes as $delete) {
                     $serverId = (string)$delete->ServerId;
                     
+                    if (isset($delete->children('uri:AirSyncBase')->InstanceId)) {
+                        // 16.0: delete of one occurrence of the series - the series stays on the client
+                        $this->_deleteInstance($dataController, $collectionData, $delete, $clientModifications);
+                        continue;
+                    }
+
                     try {
                         // check if we have sent this entry to the phone
                         $state = $this->_contentStateBackend->getContentState($this->_device, $collectionData->folder, $serverId);
@@ -731,6 +745,16 @@ class Syncroton_Command_Sync extends Syncroton_Command_Wbxml
                     }
                 }
                 
+                // send response for failed changes / deletes of single occurrences (with their InstanceId)
+                foreach ($clientModifications['instances'] as $instance) {
+                    if ($instance['status'] !== Syncroton_Command_Sync::STATUS_SUCCESS) {
+                        $response = $responses->appendChild($this->_outputDom->createElementNS('uri:AirSync', $instance['command']));
+                        $response->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'ServerId', $instance['serverId']));
+                        $response->appendChild($this->_outputDom->createElementNS('uri:AirSyncBase', 'InstanceId', $instance['instanceId']));
+                        $response->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'Status', $instance['status']));
+                    }
+                }
+
                 // send response for to be fetched entries
                 if(!empty($collectionData->toBeFetched)) {
                     // unset all truncation settings as entries are not allowed to be truncated during fetch
@@ -1160,5 +1184,136 @@ class Syncroton_Command_Sync extends Syncroton_Command_Wbxml
         $device->lastsynccollection = Zend_Json::encode($lastSyncCollection);
         
         return $requestBody;
+    }
+
+    /**
+     * the airsyncbase:InstanceId of a Change / Delete (16.0): the original start of an occurrence as Compact DateTime
+     * ([MS-ASAIRS] 2.2.2.25, e.g. 20261218T090000Z)
+     *
+     * @param  SimpleXMLElement  $command  Change / Delete
+     * @return DateTime|null     null if the value is no valid Compact DateTime
+     */
+    protected function _getInstanceId(SimpleXMLElement $command)
+    {
+        $value = (string) $command->children('uri:AirSyncBase')->InstanceId;
+
+        if (!preg_match('/^\d{8}T\d{6}Z$/', $value)) {
+            return null;
+        }
+
+        $instanceId = DateTime::createFromFormat('Ymd\THis\Z', $value, new DateTimeZone('UTC'));
+
+        return $instanceId instanceof DateTime ? $instanceId : null;
+    }
+
+    /**
+     * Sync Change of one occurrence of a series (16.0: ServerId of the series + airsyncbase:InstanceId)
+     *
+     * @param Syncroton_Data_IData           $dataController
+     * @param Syncroton_Model_SyncCollection $collectionData
+     * @param string                         $dataClass
+     * @param SimpleXMLElement               $change
+     * @param array                          $clientModifications
+     */
+    protected function _updateInstance($dataController, $collectionData, $dataClass, SimpleXMLElement $change, array &$clientModifications)
+    {
+        $serverId   = (string) $change->ServerId;
+        $instanceId = $this->_getInstanceId($change);
+
+        try {
+            if (!$dataController instanceof Syncroton_Data_IDataCalendarInstances || $instanceId === null) {
+                throw new Syncroton_Exception_UnexpectedValue('can\'t change the occurrence ' . (string) $change->children('uri:AirSyncBase')->InstanceId);
+            }
+
+            $dataController->updateInstance($collectionData->collectionId, $serverId, $instanceId, new $dataClass($change->ApplicationData));
+            $status = self::STATUS_SUCCESS;
+
+        } catch (Syncroton_Exception_UnexpectedValue $e) {
+            if ($this->_logger instanceof Zend_Log)
+                $this->_logger->warn(__METHOD__ . '::' . __LINE__ . " " . $e->getMessage() . " of entry " . $serverId);
+            $status = self::STATUS_ERROR_IN_CLIENT_SERVER_CONVERSION;
+
+        } catch (Syncroton_Exception_AccessDenied) {
+            $status = self::STATUS_CONFLICT_MATCHING_THE_CLIENT_AND_SERVER_OBJECT;
+            $clientModifications['forceChange'][$serverId] = $serverId;
+
+        } catch (Syncroton_Exception_NotFound) {
+            $status = self::STATUS_OBJECT_NOT_FOUND;
+
+        } catch (Exception $e) {
+            if ($this->_logger instanceof Zend_Log)
+                $this->_logger->warn(__METHOD__ . '::' . __LINE__ . " failed to update occurrence of entry " . $e);
+            $status = self::STATUS_SERVER_ERROR;
+        }
+
+        $this->_addInstanceResult($clientModifications, 'Change', $change, $status);
+    }
+
+    /**
+     * Sync Delete of one occurrence of a series (16.0: ServerId of the series + airsyncbase:InstanceId)
+     *
+     * unlike the delete of an entry, the content state of the series stays: the series stays on the client
+     *
+     * @param Syncroton_Data_IData           $dataController
+     * @param Syncroton_Model_SyncCollection $collectionData
+     * @param SimpleXMLElement               $delete
+     * @param array                          $clientModifications
+     */
+    protected function _deleteInstance($dataController, $collectionData, SimpleXMLElement $delete, array &$clientModifications)
+    {
+        $serverId   = (string) $delete->ServerId;
+        $instanceId = $this->_getInstanceId($delete);
+
+        try {
+            if (!$dataController instanceof Syncroton_Data_IDataCalendarInstances || $instanceId === null) {
+                throw new Syncroton_Exception_UnexpectedValue('can\'t delete the occurrence ' . (string) $delete->children('uri:AirSyncBase')->InstanceId);
+            }
+
+            $dataController->deleteInstance($collectionData->collectionId, $serverId, $instanceId);
+            $status = self::STATUS_SUCCESS;
+
+        } catch (Syncroton_Exception_UnexpectedValue $e) {
+            if ($this->_logger instanceof Zend_Log)
+                $this->_logger->warn(__METHOD__ . '::' . __LINE__ . " " . $e->getMessage() . " of entry " . $serverId);
+            $status = self::STATUS_ERROR_IN_CLIENT_SERVER_CONVERSION;
+
+        } catch (Syncroton_Exception_NotFound) {
+            // the occurrence or the series is gone already: the delete of the client is done
+            $status = self::STATUS_SUCCESS;
+
+        } catch (Exception $e) {
+            if ($this->_logger instanceof Zend_Log)
+                $this->_logger->info(__METHOD__ . '::' . __LINE__ . ' tried to delete an occurrence of entry ' . $serverId . ' but a error occured: ' . $e->getMessage());
+            // send the series to the client again
+            $status = self::STATUS_SERVER_ERROR;
+            $clientModifications['forceChange'][$serverId] = $serverId;
+        }
+
+        $this->_addInstanceResult($clientModifications, 'Delete', $delete, $status);
+    }
+
+    /**
+     * the result of a change / delete of an occurrence: the response, and the series counts as changed by the client
+     * (the server doesn't send it back to the client - unless forceChange - and the SyncKey increases)
+     *
+     * @param array            $clientModifications
+     * @param string           $command  Change / Delete
+     * @param SimpleXMLElement $xml      the Change / Delete of the client
+     * @param int              $status
+     */
+    protected function _addInstanceResult(array &$clientModifications, $command, SimpleXMLElement $xml, $status)
+    {
+        $serverId = (string) $xml->ServerId;
+
+        $clientModifications['instances'][] = [
+            'command'    => $command,
+            'serverId'   => $serverId,
+            'instanceId' => (string) $xml->children('uri:AirSyncBase')->InstanceId,
+            'status'     => $status,
+        ];
+
+        if (!isset($clientModifications['changed'][$serverId])) {
+            $clientModifications['changed'][$serverId] = self::STATUS_SUCCESS;
+        }
     }
 }
