@@ -47,7 +47,7 @@ abstract class Syncroton_Model_AXMLEntry extends Syncroton_Model_AEntry implemen
     {
         $this->_addXMLNamespaces($domParrent);
         
-        foreach($this->_elements as $elementName => $value) {
+        foreach($this->_getElementsForXML($device) as $elementName => $value) {
             // skip empty values
             if($value === null || $value === '' || (is_array($value) && empty($value))) {
                 continue;
@@ -73,9 +73,12 @@ abstract class Syncroton_Model_AXMLEntry extends Syncroton_Model_AEntry implemen
             }
             
             $nameSpace = 'uri:' . $nameSpace;
+            // elementName: the XML name if it differs from the property name, e.g. airsyncbase:Location next to
+            // calendar:Location (property names are unique over all namespaces)
+            $xmlElementName = $elementProperties['elementName'] ?? ucfirst($elementName);
             
             if (isset($elementProperties['childElement'])) {
-                $element = $domParrent->ownerDocument->createElementNS($nameSpace, ucfirst($elementName));
+                $element = $domParrent->ownerDocument->createElementNS($nameSpace, $xmlElementName);
                 foreach($value as $subValue) {
                     $subElement = $domParrent->ownerDocument->createElementNS($nameSpace, ucfirst($elementProperties['childElement']));
                     $this->_appendXMLElement($device, $subElement, $elementProperties, $subValue);
@@ -84,26 +87,42 @@ abstract class Syncroton_Model_AXMLEntry extends Syncroton_Model_AEntry implemen
                 $domParrent->appendChild($element);
             } elseif ($elementProperties['type'] === 'container' && !empty($elementProperties['multiple'])) {
                 foreach ($value as $element) {
-                    $container = $domParrent->ownerDocument->createElementNS($nameSpace, ucfirst($elementName));
+                    $container = $domParrent->ownerDocument->createElementNS($nameSpace, $xmlElementName);
                     $element->appendXML($container, $device);
                     $domParrent->appendChild($container);
                 }
             } elseif ($elementProperties['type'] === 'none') {
                 if ($value) {
-                    $element = $domParrent->ownerDocument->createElementNS($nameSpace, ucfirst($elementName));
+                    $element = $domParrent->ownerDocument->createElementNS($nameSpace, $xmlElementName);
                     $domParrent->appendChild($element);
                 }
             } else {
                 if ($elementProperties['type'] === 'boolean') {
                     $value = ($value) ? '1' : '0';
+                } elseif ($elementProperties['type'] === 'double') {
+                    $value = $this->_formatDouble($value);
                 }
-                $element = $domParrent->ownerDocument->createElementNS($nameSpace, ucfirst($elementName));
+                $element = $domParrent->ownerDocument->createElementNS($nameSpace, $xmlElementName);
                 $this->_appendXMLElement($device, $element, $elementProperties, $value);
                 $domParrent->appendChild($element);
             }
         }
     }
     
+    /**
+     * the elements appendXML() writes for the device
+     *
+     * models override it to fill an element of the protocol version of the device from another one, e.g.
+     * airsyncbase:Location (16.0) from calendar:Location (14.1)
+     *
+     * @param Syncroton_Model_IDevice $device
+     * @return array
+     */
+    protected function _getElementsForXML(Syncroton_Model_IDevice $device)
+    {
+        return $this->_elements;
+    }
+
     /**
      * (non-PHPdoc)
      * @see Syncroton_Model_IEntry::getProperties()
@@ -249,19 +268,61 @@ abstract class Syncroton_Model_AXMLEntry extends Syncroton_Model_AEntry implemen
         throw new InvalidArgumentException("$element is no valid property of " . static::class);
     }
     
+    /**
+     * the property of an XML element of a namespace
+     *
+     * @param string $nameSpace
+     * @param string $xmlElementName e.g. Location
+     * @return string|null the property name, e.g. location (calendar:Location) or airSyncBaseLocation
+     *   (airsyncbase:Location, a property with elementName); null if the namespace has no such element
+     */
+    protected function _getPropertyName($nameSpace, $xmlElementName)
+    {
+        $namespaceProperties = $this->_properties[$nameSpace] ?? [];
+
+        foreach ($namespaceProperties as $propertyName => $propertyDefinition) {
+            if (($propertyDefinition['elementName'] ?? null) === $xmlElementName) {
+                return $propertyName;
+            }
+        }
+
+        $propertyName = lcfirst($xmlElementName);
+
+        return isset($namespaceProperties[$propertyName]) && !isset($namespaceProperties[$propertyName]['elementName'])
+            ? $propertyName
+            : null;
+    }
+
+    /**
+     * a double ([MS-ASDTYPE] 2.4, xs:double) as a decimal number without exponent, e.g. 1.0E-5 -> 0.00001
+     *
+     * @param mixed $value
+     * @return string
+     */
+    protected function _formatDouble($value)
+    {
+        if (!is_numeric($value)) {
+            return (string) $value;
+        }
+
+        $formatted = rtrim(rtrim(sprintf('%.10F', (float) $value), '0'), '.');
+
+        return $formatted === '-0' ? '0' : $formatted;
+    }
+
     protected function _parseNamespace($nameSpace, SimpleXMLElement $properties)
     {
         // fetch data from Contacts namespace
         $children = $properties->children("uri:$nameSpace");
         
-        foreach ($children as $elementName => $xmlElement) {
-            $elementName = lcfirst($elementName);
+        foreach ($children as $xmlElementName => $xmlElement) {
+            $elementName = $this->_getPropertyName($nameSpace, $xmlElementName);
             
-            if (!isset($this->_properties[$nameSpace][$elementName])) {
+            if ($elementName === null) {
                 continue;
             }
             
-            [, $elementProperties] = $this->_getElementProperties($elementName);
+            $elementProperties = $this->_properties[$nameSpace][$elementName];
             
             switch ($elementProperties['type']) {
                 case 'container':
@@ -303,6 +364,10 @@ abstract class Syncroton_Model_AXMLEntry extends Syncroton_Model_AEntry implemen
 
                 case 'number':
                     $property = (int) $xmlElement;
+                    break;
+
+                case 'double':
+                    $property = (float) (string) $xmlElement;
                     break;
 
                 default:

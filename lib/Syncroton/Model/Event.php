@@ -24,6 +24,10 @@
  * @property    int         $responseType
  * @property    bool        $responseRequested
  * @property    DateTime    $appointmentReplyTime
+ * @property    Syncroton_Model_Location $airSyncBaseLocation structured location (16.0 and later)
+ * @property    string      $clientUid
+ * @property    DateTime    $instanceId
+ * @property    string      $location    text of the location (calendar:Location up to 14.1)
  */
 
 class Syncroton_Model_Event extends Syncroton_Model_AXMLEntry
@@ -41,7 +45,16 @@ class Syncroton_Model_Event extends Syncroton_Model_AXMLEntry
     
     protected $_properties = [
         'AirSyncBase' => [
-            'body'                      => ['type' => 'container', 'class' => 'Syncroton_Model_EmailBody']
+            'body'                      => ['type' => 'container', 'class' => 'Syncroton_Model_EmailBody'],
+            // the structured location of 16.0 and later; calendar:Location (location) up to 14.1
+            'airSyncBaseLocation'       => [
+                'type'           => 'container',
+                'class'          => 'Syncroton_Model_Location',
+                'elementName'    => 'Location',
+                'supportedSince' => '16.0',
+            ],
+            // original start time of an orphan instance (an occurrence without its series) in a Sync response
+            'instanceId'                => ['type' => 'datetime', 'supportedSince' => '16.0'],
         ],
         'Calendar' => [
             'allDayEvent'               => ['type' => 'number'],
@@ -49,6 +62,9 @@ class Syncroton_Model_Event extends Syncroton_Model_AXMLEntry
             'attendees'                 => ['type' => 'container', 'childElement' => 'attendee', 'class' => 'Syncroton_Model_EventAttendee'],
             'busyStatus'                => ['type' => 'number'],
             'categories'                => ['type' => 'container', 'childElement' => 'category'],
+            // random id of the client for an item it adds (16.0 and later, requests only): the same for repeated
+            // adds of the same item, the server detects duplicates by it
+            'clientUid'                 => ['type' => 'string', 'supportedSince' => '16.0'],
             'disallowNewTimeProposal'   => ['type' => 'number'],
             'dtStamp'                   => ['type' => 'datetime'],
             'endTime'                   => ['type' => 'datetime'],
@@ -104,6 +120,26 @@ class Syncroton_Model_Event extends Syncroton_Model_AXMLEntry
     }
     
     /**
+     * (non-PHPdoc)
+     * @see Syncroton_Model_AXMLEntry::setFromSimpleXMLElement()
+     */
+    public function setFromSimpleXMLElement(SimpleXMLElement $properties)
+    {
+        parent::setFromSimpleXMLElement($properties);
+
+        $this->_elements = Syncroton_Model_Location::fillTextFromStructured($this->_elements);
+    }
+
+    /**
+     * (non-PHPdoc)
+     * @see Syncroton_Model_AXMLEntry::_getElementsForXML()
+     */
+    protected function _getElementsForXML(Syncroton_Model_IDevice $device)
+    {
+        return Syncroton_Model_Location::fillForProtocolVersion(parent::_getElementsForXML($device), $device->acsversion);
+    }
+
+    /**
      * some elements of an exception can be left out, if they have the same value 
      * like the main event
      * 
@@ -119,7 +155,7 @@ class Syncroton_Model_Event extends Syncroton_Model_AXMLEntry
                     continue;
                 }
         
-                $parentFields = ['allDayEvent', 'attendees', 'body', 'busyStatus', 'categories', 'dtStamp', 'endTime', 'location', 'meetingStatus', 'reminder', 'responseType', 'sensitivity', 'startTime', 'subject'];
+                $parentFields = ['allDayEvent', 'attendees', 'body', 'busyStatus', 'categories', 'dtStamp', 'endTime', 'location', 'airSyncBaseLocation', 'meetingStatus', 'reminder', 'responseType', 'sensitivity', 'startTime', 'subject'];
         
                 foreach ($parentFields as $field) {
                     if (!isset($exception->$field) && isset($this->_elements[$field])) {
