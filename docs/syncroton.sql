@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS `Syncroton_device` (
     'calendarfilter_id' varchar(40) DEFAULT NULL,
     'tasksfilter_id' varchar(40) DEFAULT NULL,
     'emailfilter_id' varchar(40) DEFAULT NULL,
+    `max_protocol_version` varchar(10) DEFAULT NULL,
+    `announced_protocol_versions` varchar(255) DEFAULT NULL,
     PRIMARY KEY (`id`),
     UNIQUE KEY `owner_id--deviceid` (`owner_id`, `deviceid`)
 );

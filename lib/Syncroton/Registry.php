@@ -40,6 +40,7 @@ class Syncroton_Registry extends ArrayObject
     const QUIET_TIME          = 'quiet_time';
     const SESSION_VALIDATOR   = 'session_validator';
     const MAX_COLLECTIONS     = 'max_collections';
+    const MAX_PROTOCOL_VERSION = 'max_protocol_version';
     
     const DATABASE            = 'database';
     const TRANSACTIONMANAGER  = 'transactionmanager';
@@ -292,6 +293,20 @@ class Syncroton_Registry extends ArrayObject
         }
 
         return self::get(self::MAX_COLLECTIONS);
+    }
+
+    /**
+     * the highest ActiveSync protocol version offered to devices without a maxProtocolVersion of their own
+     *
+     * @return string
+     */
+    public static function getMaxProtocolVersion()
+    {
+        if (!self::isRegistered(self::MAX_PROTOCOL_VERSION)) {
+            return Syncroton_ProtocolVersion::DEFAULT_MAX_VERSION;
+        }
+
+        return self::get(self::MAX_PROTOCOL_VERSION);
     }
 
     /**

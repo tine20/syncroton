@@ -20,14 +20,14 @@ class Syncroton_Command_Options
     /**
      * this function generates the response for the client
      *
-     * @return void
+     * @param Syncroton_Model_IDevice|null $device the versions depend on the device (null: unknown device)
+     * @return array
      */
-    public function getHeaders()
+    public function getHeaders(?Syncroton_Model_IDevice $device = null)
     {
-        // same header like Exchange 2xxx???
         return [
-            'MS-Server-ActiveSync'  => '14.00.0536.000',
-            'MS-ASProtocolVersions' => '2.5,12.0,12.1,14.0,14.1',
+            'MS-Server-ActiveSync'  => Syncroton_ProtocolVersion::getServerVersion($device),
+            'MS-ASProtocolVersions' => Syncroton_ProtocolVersion::getVersionsHeader($device),
             'MS-ASProtocolCommands' => 'FolderCreate,FolderDelete,FolderSync,FolderUpdate,GetAttachment,GetItemEstimate,ItemOperations,MeetingResponse,MoveItems,Provision,ResolveRecipients,Ping,SendMail,Search,Settings,SmartForward,SmartReply,Sync,ValidateCert'
         ];
     }
