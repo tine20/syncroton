@@ -78,6 +78,13 @@ class Syncroton_Command_MeetingResponse extends Syncroton_Command_Wbxml
             if (isset($result['calendarId'])) {
                 $resultElement->appendChild($this->_outputDom->createElementNS('uri:MeetingResponse', 'CalendarId', $result['calendarId']));
             }
+
+            // 16.0 and later: the occurrence of the response ([MS-ASCMD] 2.2.3.92.1: dateTime with separators)
+            $instanceId = $result['request']->instanceId;
+            if ($instanceId instanceof DateTime && version_compare((string) $this->_device->acsversion, '16.0', '>=')) {
+                $instanceId = (clone $instanceId)->setTimezone(new DateTimeZone('UTC'));
+                $resultElement->appendChild($this->_outputDom->createElementNS('uri:MeetingResponse', 'InstanceId', $instanceId->format('Y-m-d\TH:i:s.000\Z')));
+            }
             
             $meetingResponse->appendChild($resultElement);
         } 
