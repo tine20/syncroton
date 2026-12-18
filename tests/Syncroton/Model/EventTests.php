@@ -345,6 +345,37 @@ class Syncroton_Model_EventTests extends Syncroton_Model_ATestCase
     }
 
     /**
+     * an empty Reminder element is an item without reminder (16.0, [MS-ASCAL] 2.2.2.38) - not a reminder at the start
+     */
+    public function testParseEmptyReminder()
+    {
+        $event = new Syncroton_Model_Event(new SimpleXMLElement('
+            <ApplicationData xmlns="uri:AirSync" xmlns:Calendar="uri:Calendar">
+                <Calendar:Reminder/>
+                <Calendar:Exceptions>
+                    <Calendar:Exception>
+                        <Calendar:Reminder>0</Calendar:Reminder>
+                    </Calendar:Exception>
+                    <Calendar:Exception>
+                        <Calendar:Reminder></Calendar:Reminder>
+                    </Calendar:Exception>
+                </Calendar:Exceptions>
+            </ApplicationData>
+        '));
+
+        $this->assertSame('', $event->reminder);
+        $this->assertSame(0, $event->exceptions[0]->reminder, 'a reminder at the start of the occurrence');
+        $this->assertSame('', $event->exceptions[1]->reminder);
+
+        $reminder = new Syncroton_Model_Event(new SimpleXMLElement('
+            <ApplicationData xmlns="uri:AirSync" xmlns:Calendar="uri:Calendar">
+                <Calendar:Reminder>15</Calendar:Reminder>
+            </ApplicationData>
+        '));
+        $this->assertSame(15, $reminder->reminder);
+    }
+
+    /**
      * exceptions: InstanceId in 16.0 (from exceptionStartTime), ExceptionStartTime up to 14.1
      */
     public function testExceptionInstanceId()

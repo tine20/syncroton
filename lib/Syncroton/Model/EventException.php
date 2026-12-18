@@ -65,7 +65,7 @@ class Syncroton_Model_EventException extends Syncroton_Model_AXMLEntry
             'exceptionStartTime'      => ['type' => 'datetime', 'supportedUntil' => '14.1'],
             'location'                => ['type' => 'string', 'supportedUntil' => '14.1'],
             'meetingStatus'           => ['type' => 'number'],
-            'reminder'                => ['type' => 'number'],
+            'reminder'                => ['type' => 'number', 'allowEmpty' => true],
             'responseRequested'       => ['type' => 'boolean'],
             'responseType'            => ['type' => 'number'],
             'sensitivity'             => ['type' => 'number'],

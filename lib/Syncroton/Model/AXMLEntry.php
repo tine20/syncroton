@@ -363,7 +363,10 @@ abstract class Syncroton_Model_AXMLEntry extends Syncroton_Model_AEntry implemen
                     break;
 
                 case 'number':
-                    $property = (int) $xmlElement;
+                    // allowEmpty: an empty element is '' (e.g. calendar:Reminder: no reminder), not 0
+                    $property = !empty($elementProperties['allowEmpty']) && trim((string) $xmlElement) === ''
+                        ? ''
+                        : (int) $xmlElement;
                     break;
 
                 case 'double':

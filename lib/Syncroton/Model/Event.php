@@ -76,7 +76,8 @@ class Syncroton_Model_Event extends Syncroton_Model_AXMLEntry
             'organizerEmail'            => ['type' => 'string'],
             'organizerName'             => ['type' => 'string'],
             'recurrence'                => ['type' => 'container'],
-            'reminder'                  => ['type' => 'number'],
+            // an empty Reminder element (16.0: an item without reminder, [MS-ASCAL] 2.2.2.38) is parsed as ''
+            'reminder'                  => ['type' => 'number', 'allowEmpty' => true],
             'responseRequested'         => ['type' => 'boolean'],
             'responseType'              => ['type' => 'number'],
             'sensitivity'               => ['type' => 'number'],
