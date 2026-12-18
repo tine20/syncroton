@@ -42,7 +42,7 @@ class Syncroton_Wbxml_Dtd_ActiveSync_CodePage17 extends Syncroton_Wbxml_Dtd_Acti
         'NativeBodyType'    => 0x16,
         'ContentType'       => 0x17,
         'Preview'           => 0x18,
-        'BodyPartReference' => 0x19,
+        'BodyPartPreference' => 0x19,
         'BodyPart'          => 0x1a,
         'Status'            => 0x1b,
     ];
