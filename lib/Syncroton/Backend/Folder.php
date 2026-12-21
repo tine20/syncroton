@@ -96,6 +96,39 @@ class Syncroton_Backend_Folder extends Syncroton_Backend_ABackend implements Syn
 
     /**
      * (non-PHPdoc)
+     * @see Syncroton_Backend_ABackend::_convertModelToArray()
+     */
+    protected function _convertModelToArray($model)
+    {
+        $data = parent::_convertModelToArray($model);
+
+        // [] (an empty Supported element) and null (none) differ
+        if (array_key_exists('supportedfields', $data)) {
+            $data['supportedfields'] = is_array($data['supportedfields'])
+                ? Zend_Json::encode(array_values($data['supportedfields']))
+                : null;
+        }
+
+        return $data;
+    }
+
+    /**
+     * (non-PHPdoc)
+     * @see Syncroton_Backend_ABackend::_getObject()
+     */
+    protected function _getObject($data)
+    {
+        $model = parent::_getObject($data);
+
+        if (isset($model->supportedfields) && is_string($model->supportedfields)) {
+            $model->supportedfields = Zend_Json::decode($model->supportedfields);
+        }
+
+        return $model;
+    }
+
+    /**
+     * (non-PHPdoc)
      * @see Syncroton_Backend_ABackend::_fromCamelCase()
      */
     protected function _fromCamelCase($string)

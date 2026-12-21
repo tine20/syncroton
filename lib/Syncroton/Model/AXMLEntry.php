@@ -269,6 +269,27 @@ abstract class Syncroton_Model_AXMLEntry extends Syncroton_Model_AEntry implemen
     }
     
     /**
+     * the properties of XML elements, e.g. of the children of the Supported element of a Sync request
+     *
+     * @param  array  $elements  [namespace, element name] pairs, e.g. [['Contacts', 'JobTitle'], ['AirSyncBase', 'Body']]
+     * @return string[]  the property names, e.g. ['jobTitle', 'body']; elements the model doesn't have are left out
+     */
+    public function getPropertyNames(array $elements)
+    {
+        $propertyNames = [];
+
+        foreach ($elements as [$nameSpace, $xmlElementName]) {
+            $propertyName = $this->_getPropertyName($nameSpace, $xmlElementName);
+
+            if ($propertyName !== null && !in_array($propertyName, $propertyNames, true)) {
+                $propertyNames[] = $propertyName;
+            }
+        }
+
+        return $propertyNames;
+    }
+
+    /**
      * the property of an XML element of a namespace
      *
      * @param string $nameSpace

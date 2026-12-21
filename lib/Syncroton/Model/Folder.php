@@ -33,7 +33,9 @@ class Syncroton_Model_Folder extends Syncroton_Model_AXMLEntry implements Syncro
             'ownerId'        => ['type' => 'string'],
             'class'          => ['type' => 'string'],
             'creationTime'   => ['type' => 'datetime'],
-            'lastfiltertype' => ['type' => 'number']
+            'lastfiltertype' => ['type' => 'number'],
+            // the elements of the Supported element of the initial Sync (property names of the model), null without
+            'supportedfields' => ['type' => 'container'],
         ],
     ];
 }

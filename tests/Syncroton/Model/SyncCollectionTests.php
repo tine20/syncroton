@@ -48,4 +48,24 @@ class Syncroton_Model_SyncCollectionTests extends Syncroton_Model_ATestCase
         $this->assertEquals('Contacts', $collection->class);
         $this->assertEquals(true, $collection->deletesAsMoves);
     }
+
+    /**
+     * the children of the Supported element ([MS-ASCMD] 2.2.3.179): [namespace, element name] pairs; [] for an empty
+     * Supported element, null without
+     */
+    public function testParsingSupported()
+    {
+        $collection = function (string $supported) {
+            $xml = new SimpleXMLElement('<Sync xmlns="uri:AirSync" xmlns:Contacts="uri:Contacts"'
+                . ' xmlns:AirSyncBase="uri:AirSyncBase"><Collections><Collection><SyncKey>0</SyncKey>'
+                . '<CollectionId>addressbook-root</CollectionId>' . $supported . '</Collection></Collections></Sync>');
+
+            return new Syncroton_Model_SyncCollection($xml->Collections->Collection[0]);
+        };
+
+        $this->assertSame([['Contacts', 'JobTitle'], ['AirSyncBase', 'Body']],
+            $collection('<Supported><Contacts:JobTitle/> <AirSyncBase:Body/></Supported>')->supported);
+        $this->assertSame([], $collection('<Supported/>')->supported);
+        $this->assertNull($collection('')->supported);
+    }
 }

@@ -230,7 +230,9 @@ class Syncroton_Command_Sync extends Syncroton_Command_Wbxml
                 // reset sync state for this folder
                 $this->_syncStateBackend->resetState($this->_device, $collectionData->folder);
                 $this->_contentStateBackend->resetState($this->_device, $collectionData->folder);
-            
+
+                $this->_storeSupported($collectionData);
+
                 $collectionData->syncState    = new Syncroton_Model_SyncState([
                     'device_id' => $this->_device,
                     'counter'   => 0,
@@ -258,16 +260,14 @@ class Syncroton_Command_Sync extends Syncroton_Command_Wbxml
             }
             
             $dataController = Syncroton_Data_Factory::factory($collectionData->folder->class, $this->_device, $collectionData->syncState->lastsync);
-            
-            $dataClass = match ($collectionData->folder->class) {
-                Syncroton_Data_Factory::CLASS_CALENDAR => 'Syncroton_Model_Event',
-                Syncroton_Data_Factory::CLASS_CONTACTS => 'Syncroton_Model_Contact',
-                Syncroton_Data_Factory::CLASS_EMAIL => 'Syncroton_Model_Email',
-                Syncroton_Data_Factory::CLASS_NOTES => 'Syncroton_Model_Note',
-                Syncroton_Data_Factory::CLASS_TASKS => 'Syncroton_Model_Task',
-                default => throw new Syncroton_Exception_UnexpectedValue('invalid class provided'),
-            };
-            
+
+            // the ghosted elements of the changes of the client
+            if ($dataController instanceof Syncroton_Data_IDataSupported) {
+                $dataController->setSupported($collectionData->collectionId, $collectionData->folder->supportedfields ?? null);
+            }
+
+            $dataClass = $this->_getDataClass($collectionData->folder->class);
+
             $clientModifications = [
                 'added'            => [],
                 'changed'          => [],
@@ -1180,6 +1180,58 @@ class Syncroton_Command_Sync extends Syncroton_Command_Wbxml
         $device->lastsynccollection = Zend_Json::encode($lastSyncCollection);
         
         return $requestBody;
+    }
+
+    /**
+     * the model class of the items of a folder class
+     *
+     * @param  string $class  e.g. Calendar
+     * @return string  e.g. Syncroton_Model_Event
+     * @throws Syncroton_Exception_UnexpectedValue
+     */
+    protected function _getDataClass($class)
+    {
+        return match ($class) {
+            Syncroton_Data_Factory::CLASS_CALENDAR => 'Syncroton_Model_Event',
+            Syncroton_Data_Factory::CLASS_CONTACTS => 'Syncroton_Model_Contact',
+            Syncroton_Data_Factory::CLASS_EMAIL => 'Syncroton_Model_Email',
+            Syncroton_Data_Factory::CLASS_NOTES => 'Syncroton_Model_Note',
+            Syncroton_Data_Factory::CLASS_TASKS => 'Syncroton_Model_Task',
+            default => throw new Syncroton_Exception_UnexpectedValue('invalid class provided'),
+        };
+    }
+
+    /**
+     * the initial Sync of a folder (SyncKey 0): keep its Supported element for the later syncs - the client sends it
+     * only now, later ones are ignored ([MS-ASCMD] 2.2.3.179); a Sync with SyncKey 0 without Supported removes it
+     *
+     * @param Syncroton_Model_SyncCollection $collectionData
+     */
+    protected function _storeSupported(Syncroton_Model_SyncCollection $collectionData)
+    {
+        $supported = $collectionData->supported;
+
+        if ($supported !== null) {
+            try {
+                $dataClass = $this->_getDataClass($collectionData->folder->class);
+                $supported = (new $dataClass())->getPropertyNames($supported);
+            } catch (Syncroton_Exception_UnexpectedValue) {
+                $supported = null;
+            }
+        }
+
+        if (($collectionData->folder->supportedfields ?? null) === $supported) {
+            return;
+        }
+
+        if ($this->_logger instanceof Zend_Log)
+            $this->_logger->info(__METHOD__ . '::' . __LINE__ . " Supported of folder {$collectionData->collectionId}: "
+                . ($supported === null ? 'none' : implode(', ', $supported)));
+
+        // unset first: __set() compares loosely, it would keep [] instead of null
+        unset($collectionData->folder->supportedfields);
+        $collectionData->folder->supportedfields = $supported;
+        $this->_folderBackend->update($collectionData->folder);
     }
 
     /**
