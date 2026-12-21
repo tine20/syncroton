@@ -277,6 +277,8 @@ class Syncroton_Command_Sync extends Syncroton_Command_Wbxml
                 'toBeFetched'      => [],
                 // results of changes / deletes of single occurrences (16.0: airsyncbase:InstanceId)
                 'instances'        => [],
+                // 16.0: ApplicationData of the responses to successful changes, by serverId
+                'changeResponses'  => [],
             ];
             
             // handle incoming data
@@ -311,6 +313,14 @@ class Syncroton_Command_Sync extends Syncroton_Command_Wbxml
                             ]))
                         ];
                         
+                    } catch (Syncroton_Exception_Status_Sync $sess) {
+                        // e.g. 6 (INVALID_ITEM): the add of an email which is no draft ([MS-ASCMD] 2.2.3.7.2)
+                        if ($this->_logger instanceof Zend_Log)
+                            $this->_logger->info(__METHOD__ . '::' . __LINE__ . " entry not added: " . $sess->getMessage());
+                        $clientModifications['added'][] = [
+                            'clientId' => (string)$add->ClientId,
+                            'status'   => $sess->getCode()
+                        ];
                     } catch (Exception $e) {
                         if ($this->_logger instanceof Zend_Log) 
                             $this->_logger->warn(__METHOD__ . '::' . __LINE__ . " failed to add entry " . $e->getMessage());
@@ -341,6 +351,11 @@ class Syncroton_Command_Sync extends Syncroton_Command_Wbxml
                     try {
                         $dataController->updateEntry($collectionData->collectionId, $serverId, new $dataClass($change->ApplicationData));
                         $clientModifications['changed'][$serverId] = self::STATUS_SUCCESS;
+                        // 16.0: e.g. the FileReferences of the attachments the client added to a draft
+                        $changeResponseData = $this->_getChangeResponseData($dataController, $collectionData, $serverId);
+                        if ($changeResponseData) {
+                            $clientModifications['changeResponses'][$serverId] = $changeResponseData;
+                        }
                         
                     } catch (Syncroton_Exception_AccessDenied) {
                         $clientModifications['changed'][$serverId] = self::STATUS_CONFLICT_MATCHING_THE_CLIENT_AND_SERVER_OBJECT;
@@ -733,11 +748,8 @@ class Syncroton_Command_Sync extends Syncroton_Command_Wbxml
                 // send response for changed entries
                 if(!empty($clientModifications['changed'])) {
                     foreach($clientModifications['changed'] as $serverId => $status) {
-                        if ($status !== Syncroton_Command_Sync::STATUS_SUCCESS) {
-                            $change = $responses->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'Change'));
-                            $change->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'ServerId', $serverId));
-                            $change->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'Status', $status));
-                        }
+                        $this->_appendChangeResponse($responses, $serverId, $status,
+                            $clientModifications['changeResponses'][$serverId] ?? null);
                     }
                 }
                 
@@ -1258,6 +1270,56 @@ class Syncroton_Command_Sync extends Syncroton_Command_Wbxml
                 $this->_logger->warn(__METHOD__ . '::' . __LINE__ . " no ApplicationData for the added entry " . $serverId . ": " . $e->getMessage());
             return null;
         }
+    }
+
+    /**
+     * the elements of an item the client changed, which the server returns in the ApplicationData of Responses/Change
+     * (16.0 and later, e.g. the FileReferences of attachments added to a draft: [MS-ASCMD] 2.2.3.24, [MS-ASAIRS] 2.2.2.7)
+     *
+     * @param  Syncroton_Data_IData            $dataController
+     * @param  Syncroton_Model_SyncCollection  $collectionData
+     * @param  string                          $serverId
+     * @return Syncroton_Model_IEntry|null
+     */
+    protected function _getChangeResponseData($dataController, $collectionData, $serverId)
+    {
+        if (!$dataController instanceof Syncroton_Data_IDataChangeResponse
+                || version_compare($this->_device->acsversion, '16.0', '<')) {
+            return null;
+        }
+
+        try {
+            return $dataController->getChangeResponseData($collectionData->collectionId, $serverId);
+        } catch (Exception $e) {
+            // the item is changed: only the ApplicationData of the response is missing
+            if ($this->_logger instanceof Zend_Log)
+                $this->_logger->warn(__METHOD__ . '::' . __LINE__ . " no ApplicationData for the changed entry " . $serverId . ": " . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Responses/Change: a failed change, or (16.0) a successful one with ApplicationData ([MS-ASCMD] 2.2.3.24) -
+     * other successful changes have no response
+     *
+     * @param DOMElement                  $responses
+     * @param string                      $serverId
+     * @param int                         $status
+     * @param Syncroton_Model_IEntry|null $applicationData
+     */
+    protected function _appendChangeResponse(DOMElement $responses, $serverId, $status, $applicationData = null)
+    {
+        if ($status === self::STATUS_SUCCESS && !$applicationData instanceof Syncroton_Model_IEntry) {
+            return;
+        }
+
+        $change = $responses->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'Change'));
+        $change->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'ServerId', $serverId));
+        if ($status === self::STATUS_SUCCESS) {
+            $element = $change->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'ApplicationData'));
+            $applicationData->appendXML($element, $this->_device);
+        }
+        $change->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'Status', $status));
     }
 
     /**
