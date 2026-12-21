@@ -28,7 +28,26 @@ class Syncroton_Command_Options
         return [
             'MS-Server-ActiveSync'  => Syncroton_ProtocolVersion::getServerVersion($device),
             'MS-ASProtocolVersions' => Syncroton_ProtocolVersion::getVersionsHeader($device),
-            'MS-ASProtocolCommands' => 'FolderCreate,FolderDelete,FolderSync,FolderUpdate,GetAttachment,GetItemEstimate,ItemOperations,MeetingResponse,MoveItems,Provision,ResolveRecipients,Ping,SendMail,Search,Settings,SmartForward,SmartReply,Sync,ValidateCert'
+            'MS-ASProtocolCommands' => implode(',', $this->getCommands($device)),
         ];
+    }
+
+    /**
+     * the commands of the server - Find only for devices that may use its protocol version (16.1)
+     *
+     * @param Syncroton_Model_IDevice|null $device
+     * @return string[]
+     */
+    public function getCommands(?Syncroton_Model_IDevice $device = null)
+    {
+        $commands = ['FolderCreate', 'FolderDelete', 'FolderSync', 'FolderUpdate', 'GetAttachment',
+            'GetItemEstimate', 'ItemOperations', 'MeetingResponse', 'MoveItems', 'Provision', 'ResolveRecipients', 'Ping',
+            'SendMail', 'Search', 'Settings', 'SmartForward', 'SmartReply', 'Sync', 'ValidateCert'];
+
+        if (Syncroton_ProtocolVersion::isAllowed(Syncroton_Command_Find::PROTOCOL_VERSION, $device)) {
+            array_unshift($commands, 'Find');
+        }
+
+        return $commands;
     }
 }

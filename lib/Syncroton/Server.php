@@ -416,7 +416,9 @@ class Syncroton_Server
                 19 => 'ItemOperations',
                 20 => 'Provision',
                 21 => 'ResolveRecipients',
-                22 => 'ValidateCert'
+                22 => 'ValidateCert',
+                // 16.1 ([MS-ASHTTP] 2.2.1.1.1.1.2)
+                23 => 'Find',
             ];
             
             $requestParameters = substr($request->getRequestUri(), strpos($request->getRequestUri(), '?'));
