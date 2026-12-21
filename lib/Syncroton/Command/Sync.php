@@ -297,10 +297,12 @@ class Syncroton_Command_Sync extends Syncroton_Command_Wbxml
                         $serverId = $dataController->createEntry($collectionData->collectionId, new $dataClass($add->ApplicationData));
                         
                         $clientModifications['added'][$serverId] = [
-                            'clientId'     => (string)$add->ClientId,
-                            'serverId'     => $serverId,
-                            'status'       => self::STATUS_SUCCESS,
-                            'contentState' => $this->_contentStateBackend->create(new Syncroton_Model_Content([
+                            'clientId'        => (string)$add->ClientId,
+                            'serverId'        => $serverId,
+                            'status'          => self::STATUS_SUCCESS,
+                            // 16.0: e.g. the UID the server generated for a calendar item
+                            'applicationData' => $this->_getAddResponseData($dataController, $collectionData, $serverId),
+                            'contentState'    => $this->_contentStateBackend->create(new Syncroton_Model_Content([
                                 'device_id'        => $this->_device,
                                 'folder_id'        => $collectionData->folder,
                                 'contentid'        => $serverId,
@@ -724,13 +726,7 @@ class Syncroton_Command_Sync extends Syncroton_Command_Wbxml
                 // send response for newly added entries
                 if(!empty($clientModifications['added'])) {
                     foreach($clientModifications['added'] as $entryData) {
-                        $add = $responses->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'Add'));
-                        $add->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'ClientId', $entryData['clientId']));
-                        // we have no serverId is the add failed
-                        if(isset($entryData['serverId'])) {
-                            $add->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'ServerId', $entryData['serverId']));
-                        }
-                        $add->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'Status', $entryData['status']));
+                        $this->_appendAddResponse($responses, $entryData);
                     }
                 }
                 
@@ -1184,6 +1180,53 @@ class Syncroton_Command_Sync extends Syncroton_Command_Wbxml
         $device->lastsynccollection = Zend_Json::encode($lastSyncCollection);
         
         return $requestBody;
+    }
+
+    /**
+     * the elements of an item the client added, which the server returns in the ApplicationData of Responses/Add
+     * (16.0 and later, e.g. calendar:UID: [MS-ASCMD] 2.2.3.7.2, [MS-ASCAL] 2.2.2.46)
+     *
+     * @param  Syncroton_Data_IData            $dataController
+     * @param  Syncroton_Model_SyncCollection  $collectionData
+     * @param  string                          $serverId
+     * @return Syncroton_Model_IEntry|null
+     */
+    protected function _getAddResponseData($dataController, $collectionData, $serverId)
+    {
+        if (!$dataController instanceof Syncroton_Data_IDataAddResponse
+                || version_compare($this->_device->acsversion, '16.0', '<')) {
+            return null;
+        }
+
+        try {
+            return $dataController->getAddResponseData($collectionData->collectionId, $serverId);
+        } catch (Exception $e) {
+            // the item is added: only the ApplicationData of the response is missing
+            if ($this->_logger instanceof Zend_Log)
+                $this->_logger->warn(__METHOD__ . '::' . __LINE__ . " no ApplicationData for the added entry " . $serverId . ": " . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Responses/Add: the result of an add of the client ([MS-ASCMD] 2.2.3.7.2)
+     *
+     * @param DOMElement $responses
+     * @param array      $entryData  clientId and status; serverId and applicationData if the add succeeded
+     */
+    protected function _appendAddResponse(DOMElement $responses, array $entryData)
+    {
+        $add = $responses->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'Add'));
+        $add->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'ClientId', $entryData['clientId']));
+        // we have no serverId if the add failed
+        if (isset($entryData['serverId'])) {
+            $add->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'ServerId', $entryData['serverId']));
+        }
+        if (($entryData['applicationData'] ?? null) instanceof Syncroton_Model_IEntry) {
+            $applicationData = $add->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'ApplicationData'));
+            $entryData['applicationData']->appendXML($applicationData, $this->_device);
+        }
+        $add->appendChild($this->_outputDom->createElementNS('uri:AirSync', 'Status', $entryData['status']));
     }
 
     /**

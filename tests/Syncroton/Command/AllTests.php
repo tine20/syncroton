@@ -38,6 +38,7 @@ class Syncroton_Command_AllTests
         $suite->addTestSuite('Syncroton_Command_SendMailTests');
         $suite->addTestSuite('Syncroton_Command_SyncTests');
         $suite->addTestSuite('Syncroton_Command_SyncInstanceTests');
+        $suite->addTestSuite('Syncroton_Command_SyncAddResponseTests');
         
         return $suite;
     }
