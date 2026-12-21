@@ -12,7 +12,7 @@
         "url": "https://github.com/tine20/zendframework1.git"
     }],
     "require": {
-        "php": ">=8.0",
+        "php": ">=8.1",
         "ext-ctype": "*",
         "ext-xml": "*",
         "zendframework/zendframework1": "1.12.20.*"
