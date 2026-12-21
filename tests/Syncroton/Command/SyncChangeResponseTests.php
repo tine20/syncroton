@@ -67,9 +67,9 @@ class Syncroton_Command_SyncChangeResponseTests extends \PHPUnit\Framework\TestC
             {
             }
 
-            public function getChangeResponseData($folderId, $serverId)
+            public function getChangeResponseData($folderId, $serverId, ?DateTime $instanceId = null)
             {
-                $this->calls[] = [$folderId, $serverId];
+                $this->calls[] = [$folderId, $serverId, $instanceId];
                 if ($this->_throw) {
                     throw $this->_throw;
                 }
@@ -101,7 +101,7 @@ class Syncroton_Command_SyncChangeResponseTests extends \PHPUnit\Framework\TestC
 
         $applicationData = $this->_call('_getChangeResponseData', $backend, $this->_collection, 'draft-1');
 
-        $this->assertSame([['drafts-folder', 'draft-1']], $backend->calls);
+        $this->assertSame([['drafts-folder', 'draft-1', null]], $backend->calls);
         $responses = $this->_appendResponse('draft-1', Syncroton_Command_Sync::STATUS_SUCCESS, $applicationData);
 
         $change = $responses->firstChild;

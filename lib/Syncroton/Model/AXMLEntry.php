@@ -161,10 +161,44 @@ abstract class Syncroton_Model_AXMLEntry extends Syncroton_Model_AEntry implemen
             
             $this->_parseNamespace($namespace, $properties);
         }
-    
+
         return;
     }
-    
+
+    /**
+     * 16.0: the Add / Delete elements of airsyncbase:Attachments in a Sync request - the attachments the client adds
+     * to a draft or a calendar item, and the FileReferences of the attachments it removes ([MS-ASAIRS] 2.2.2.2,
+     * 2.2.2.21) - as the internal properties attachmentsAdd / attachmentsDelete of the model
+     *
+     * A request has no Attachment elements ([MS-ASAIRS] 2.2.2.7): the empty attachments of such a request are removed.
+     *
+     * @param SimpleXMLElement $properties
+     */
+    protected function _setAttachmentChanges(SimpleXMLElement $properties)
+    {
+        $add = [];
+        $delete = [];
+        foreach ($properties->children('uri:AirSyncBase')->Attachments as $attachments) {
+            foreach ($attachments->children('uri:AirSyncBase') as $name => $element) {
+                if ($name === 'Add') {
+                    $add[] = new Syncroton_Model_EmailAttachmentAdd($element);
+                } elseif ($name === 'Delete') {
+                    $delete[] = (string) $element->children('uri:AirSyncBase')->FileReference;
+                }
+            }
+        }
+
+        if (($add || $delete) && ($this->_elements['attachments'] ?? null) === []) {
+            unset($this->_elements['attachments']);
+        }
+        if ($add) {
+            $this->_elements['attachmentsAdd'] = $add;
+        }
+        if ($delete) {
+            $this->_elements['attachmentsDelete'] = $delete;
+        }
+    }
+
     /**
      * add needed xml namespaces to DomDocument
      * 

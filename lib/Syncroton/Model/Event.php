@@ -28,6 +28,9 @@
  * @property    string      $clientUid
  * @property    DateTime    $instanceId
  * @property    string      $location    text of the location (calendar:Location up to 14.1)
+ * @property    Syncroton_Model_EmailAttachment[]    $attachments        16.0: the attachments of the event
+ * @property    Syncroton_Model_EmailAttachmentAdd[] $attachmentsAdd     16.0: attachments the client adds
+ * @property    string[]    $attachmentsDelete  16.0: FileReferences of attachments the client removes
  */
 
 class Syncroton_Model_Event extends Syncroton_Model_AXMLEntry
@@ -45,6 +48,14 @@ class Syncroton_Model_Event extends Syncroton_Model_AXMLEntry
     
     protected $_properties = [
         'AirSyncBase' => [
+            // the attachments of the event in 16.0 and later; the client adds / removes them with Add / Delete
+            // (attachmentsAdd / attachmentsDelete, [MS-ASAIRS] 2.2.2.8)
+            'attachments'               => [
+                'type'           => 'container',
+                'childElement'   => 'attachment',
+                'class'          => 'Syncroton_Model_EmailAttachment',
+                'supportedSince' => '16.0',
+            ],
             'body'                      => ['type' => 'container', 'class' => 'Syncroton_Model_EmailBody'],
             // the structured location of 16.0 and later; calendar:Location (location) up to 14.1
             'airSyncBaseLocation'       => [
@@ -86,7 +97,11 @@ class Syncroton_Model_Event extends Syncroton_Model_AXMLEntry
             'timezone'                  => ['type' => 'timezone'],
             'uID'                       => ['type' => 'string'],
             'appointmentReplyTime'      => ['type' => 'datetime'],
-        ]
+        ],
+        'Internal' => [
+            'attachmentsAdd'            => ['type' => 'container'],
+            'attachmentsDelete'         => ['type' => 'container'],
+        ],
     ];
     
     /**
@@ -129,6 +144,7 @@ class Syncroton_Model_Event extends Syncroton_Model_AXMLEntry
         parent::setFromSimpleXMLElement($properties);
 
         $this->_elements = Syncroton_Model_Location::fillTextFromStructured($this->_elements);
+        $this->_setAttachmentChanges($properties);
     }
 
     /**

@@ -9,8 +9,8 @@
  */
 
 /**
- * an attachment the client adds to a draft: airsyncbase:Attachments/Add in a Sync Add / Change (16.0 and later,
- * [MS-ASAIRS] 2.2.2.2)
+ * an attachment the client adds to a draft or a calendar item: airsyncbase:Attachments/Add in a Sync Add / Change
+ * (16.0 and later, [MS-ASAIRS] 2.2.2.2)
  *
  * The server returns the FileReference of the new attachment with the ClientId in the response
  * (Syncroton_Model_EmailAttachment with clientId and fileReference).

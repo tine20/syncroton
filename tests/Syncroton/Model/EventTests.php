@@ -411,4 +411,104 @@ class Syncroton_Model_EventTests extends Syncroton_Model_ATestCase
         $this->assertEquals(new DateTime('2026-12-25 10:00:00', new DateTimeZone('UTC')), $parsed->exceptionStartTime);
         $this->assertSame('moved', $parsed->subject);
     }
+    /**
+     * 16.0: the attachments of the event and of its exceptions ([MS-ASAIRS] 2.2.2.8, [MS-ASCAL] 2.2.2.21) - not up
+     * to 14.1
+     */
+    public function testAppendXmlAttachments160()
+    {
+        $event = new Syncroton_Model_Event(array(
+            'subject'     => 'with attachments',
+            'startTime'   => new DateTime('2026-12-18 10:00:00', new DateTimeZone('UTC')),
+            'endTime'     => new DateTime('2026-12-18 11:00:00', new DateTimeZone('UTC')),
+            'attachments' => array(new Syncroton_Model_EmailAttachment(array(
+                'displayName'       => 'agenda.pdf',
+                'fileReference'     => 'event-1:att-1',
+                'method'            => 1,
+                'estimatedDataSize' => 1234,
+            ))),
+            'exceptions'  => array(new Syncroton_Model_EventException(array(
+                'exceptionStartTime' => new DateTime('2026-12-25 10:00:00', new DateTimeZone('UTC')),
+                'subject'            => 'moved',
+                'attachments'        => array(new Syncroton_Model_EmailAttachment(array(
+                    'displayName'       => 'minutes.txt',
+                    'fileReference'     => 'exception-1:att-2',
+                    'method'            => 1,
+                    'estimatedDataSize' => 10,
+                ))),
+            ))),
+        ));
+        $attachment = '//AirSync:ApplicationData/AirSyncBase:Attachments/AirSyncBase:Attachment';
+        $exceptionAttachment = '//AirSync:ApplicationData/Calendar:Exceptions/Calendar:Exception'
+            . '/AirSyncBase:Attachments/AirSyncBase:Attachment';
+
+        $xpath = $this->_appendEvent($event, '16.0');
+        $this->assertSame('agenda.pdf', $this->_queryText($xpath, "$attachment/AirSyncBase:DisplayName"));
+        $this->assertSame('event-1:att-1', $this->_queryText($xpath, "$attachment/AirSyncBase:FileReference"));
+        $this->assertSame('1', $this->_queryText($xpath, "$attachment/AirSyncBase:Method"));
+        $this->assertSame('1234', $this->_queryText($xpath, "$attachment/AirSyncBase:EstimatedDataSize"));
+        $this->assertSame(1, $xpath->query($attachment)->length, 'the attachment of the exception is not the event\'s');
+        $this->assertSame('exception-1:att-2', $this->_queryText($xpath, "$exceptionAttachment/AirSyncBase:FileReference"));
+
+        $xpath = $this->_appendEvent($event, '14.1');
+        $this->assertSame(0, $xpath->query('//AirSyncBase:Attachments')->length);
+    }
+
+    /**
+     * 16.0 request: the client adds / removes attachments of the event or of an occurrence with Add / Delete
+     * ([MS-ASAIRS] 2.2.2.2, 2.2.2.21), it sends no Attachment elements
+     */
+    public function testParseAttachmentChanges160()
+    {
+        $event = new Syncroton_Model_Event(new SimpleXMLElement('
+            <ApplicationData xmlns="uri:AirSync" xmlns:AirSyncBase="uri:AirSyncBase" xmlns:Calendar="uri:Calendar">
+                <Calendar:Subject>with attachments</Calendar:Subject>
+                <AirSyncBase:Attachments>
+                    <AirSyncBase:Add>
+                        <AirSyncBase:ClientId>client-att-1</AirSyncBase:ClientId>
+                        <AirSyncBase:DisplayName>agenda.txt</AirSyncBase:DisplayName>
+                        <AirSyncBase:Method>1</AirSyncBase:Method>
+                        <AirSyncBase:ContentType>text/plain</AirSyncBase:ContentType>
+                        <AirSyncBase:Content>the agenda</AirSyncBase:Content>
+                    </AirSyncBase:Add>
+                    <AirSyncBase:Delete>
+                        <AirSyncBase:FileReference>event-1:att-1</AirSyncBase:FileReference>
+                    </AirSyncBase:Delete>
+                </AirSyncBase:Attachments>
+            </ApplicationData>
+        '));
+
+        $this->assertSame('with attachments', $event->subject);
+        $this->assertNull($event->attachments, 'a request has no attachments, only Add / Delete');
+        $this->assertCount(1, $event->attachmentsAdd);
+        $this->assertInstanceOf('Syncroton_Model_EmailAttachmentAdd', $event->attachmentsAdd[0]);
+        $this->assertSame('client-att-1', $event->attachmentsAdd[0]->clientId);
+        $this->assertSame('agenda.txt', $event->attachmentsAdd[0]->displayName);
+        $this->assertSame('text/plain', $event->attachmentsAdd[0]->contentType);
+        $this->assertSame('the agenda', $event->attachmentsAdd[0]->content);
+        $this->assertSame(array('event-1:att-1'), $event->attachmentsDelete);
+
+        // the change of an occurrence (Change with InstanceId) and an exception of the Add of a series
+        $exception = new Syncroton_Model_EventException(new SimpleXMLElement('
+            <Exception xmlns="uri:Calendar" xmlns:AirSyncBase="uri:AirSyncBase">
+                <AirSyncBase:InstanceId>20261225T100000Z</AirSyncBase:InstanceId>
+                <AirSyncBase:Attachments>
+                    <AirSyncBase:Delete>
+                        <AirSyncBase:FileReference>event-1:att-1</AirSyncBase:FileReference>
+                    </AirSyncBase:Delete>
+                </AirSyncBase:Attachments>
+            </Exception>
+        '));
+        $this->assertNull($exception->attachmentsAdd);
+        $this->assertSame(array('event-1:att-1'), $exception->attachmentsDelete);
+
+        // without Attachments: nothing changes
+        $unchanged = new Syncroton_Model_Event(new SimpleXMLElement('
+            <ApplicationData xmlns="uri:AirSync" xmlns:Calendar="uri:Calendar">
+                <Calendar:Subject>unchanged</Calendar:Subject>
+            </ApplicationData>
+        '));
+        $this->assertNull($unchanged->attachmentsAdd);
+        $this->assertNull($unchanged->attachmentsDelete);
+    }
 }

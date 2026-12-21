@@ -28,6 +28,9 @@
  * @property    DateTime    $exceptionStartTime original start of the occurrence (up to 14.1)
  * @property    DateTime    $instanceId         original start of the occurrence (16.0 and later)
  * @property    string      $location           text of the location (calendar:Location up to 14.1)
+ * @property    Syncroton_Model_EmailAttachment[]    $attachments        16.0: the attachments of the occurrence
+ * @property    Syncroton_Model_EmailAttachmentAdd[] $attachmentsAdd     16.0: attachments the client adds
+ * @property    string[]    $attachmentsDelete  16.0: FileReferences of attachments the client removes
  */
 
 class Syncroton_Model_EventException extends Syncroton_Model_AXMLEntry
@@ -38,6 +41,13 @@ class Syncroton_Model_EventException extends Syncroton_Model_AXMLEntry
     
     protected $_properties = [
         'AirSyncBase' => [
+            // the attachments of the occurrence in 16.0 and later ([MS-ASCAL] 2.2.2.21)
+            'attachments'             => [
+                'type'           => 'container',
+                'childElement'   => 'attachment',
+                'class'          => 'Syncroton_Model_EmailAttachment',
+                'supportedSince' => '16.0',
+            ],
             'body'                    => ['type' => 'container', 'class' => 'Syncroton_Model_EmailBody'],
             // the structured location of 16.0 and later; calendar:Location (location) up to 14.1
             'airSyncBaseLocation'     => [
@@ -71,7 +81,11 @@ class Syncroton_Model_EventException extends Syncroton_Model_AXMLEntry
             'sensitivity'             => ['type' => 'number'],
             'startTime'               => ['type' => 'datetime'],
             'subject'                 => ['type' => 'string'],
-        ]
+        ],
+        'Internal' => [
+            'attachmentsAdd'          => ['type' => 'container'],
+            'attachmentsDelete'       => ['type' => 'container'],
+        ],
     ];    
 
     /**
@@ -83,6 +97,7 @@ class Syncroton_Model_EventException extends Syncroton_Model_AXMLEntry
         parent::setFromSimpleXMLElement($properties);
 
         $this->_elements = Syncroton_Model_Location::fillTextFromStructured($this->_elements);
+        $this->_setAttachmentChanges($properties);
 
         // 16.0 identifies the occurrence by its InstanceId: a backend can use exceptionStartTime for all versions
         if (!isset($this->_elements['exceptionStartTime']) && isset($this->_elements['instanceId'])) {

@@ -112,23 +112,6 @@ class Syncroton_Model_Email extends Syncroton_Model_AXMLEntry
     {
         parent::setFromSimpleXMLElement($properties);
 
-        $add = [];
-        $delete = [];
-        foreach ($properties->children('uri:AirSyncBase')->Attachments as $attachments) {
-            foreach ($attachments->children('uri:AirSyncBase') as $name => $element) {
-                if ($name === 'Add') {
-                    $add[] = new Syncroton_Model_EmailAttachmentAdd($element);
-                } elseif ($name === 'Delete') {
-                    $delete[] = (string) $element->children('uri:AirSyncBase')->FileReference;
-                }
-            }
-        }
-
-        if ($add) {
-            $this->attachmentsAdd = $add;
-        }
-        if ($delete) {
-            $this->attachmentsDelete = $delete;
-        }
+        $this->_setAttachmentChanges($properties);
     }
 }
