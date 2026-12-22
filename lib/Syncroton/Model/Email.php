@@ -23,6 +23,11 @@
  * @property    int       $lastVerbExecuted
  * @property    DateTime  $lastVerbExecutionTime
  * @property    int       $read
+ * @property    string    $bcc                16.0: drafts only
+ * @property    int       $isDraft            16.0: server to client only
+ * @property    string    $send               16.0: set (empty) if the client sends the draft of a Sync Add / Change
+ * @property    Syncroton_Model_EmailAttachmentAdd[] $attachmentsAdd     16.0: attachments the client adds to a draft
+ * @property    string[]  $attachmentsDelete  16.0: FileReferences of attachments the client removes from a draft
  */
 class Syncroton_Model_Email extends Syncroton_Model_AXMLEntry
 {
@@ -76,6 +81,10 @@ class Syncroton_Model_Email extends Syncroton_Model_AXMLEntry
         ],
         'Email2' => [
             'accountId'             => ['type' => 'string', 'supportedSince' => '14.1'],
+            // 16.0: drafts ([MS-ASEMAIL] 2.2.2.9, 2.2.2.42, 2.2.2.69)
+            'bcc'                   => ['type' => 'string', 'supportedSince' => '16.0'],
+            'isDraft'               => ['type' => 'number', 'supportedSince' => '16.0'],
+            'send'                  => ['type' => 'string', 'supportedSince' => '16.0'],
             'conversationId'        => ['type' => 'byteArray', 'supportedSince' => '14.0'],
             'conversationIndex'     => ['type' => 'byteArray', 'supportedSince' => '14.0'],
             'lastVerbExecuted'      => ['type' => 'number', 'supportedSince' => '14.0'],
@@ -86,5 +95,23 @@ class Syncroton_Model_Email extends Syncroton_Model_AXMLEntry
             'umCallerID'            => ['type' => 'string', 'supportedSince' => '14.0'],
             'umUserNotes'           => ['type' => 'string', 'supportedSince' => '14.0'],
         ],
+        // from airsyncbase:Attachments of a request (16.0: Add / Delete instead of Attachment)
+        'Internal' => [
+            'attachmentsAdd'        => ['type' => 'container'],
+            'attachmentsDelete'     => ['type' => 'container'],
+        ],
     ];
+
+    /**
+     * a draft of the client (16.0) has Add / Delete in airsyncbase:Attachments: the attachments it adds and the
+     * FileReferences of the attachments it removes ([MS-ASAIRS] 2.2.2.2, 2.2.2.21)
+     *
+     * @param SimpleXMLElement $properties
+     */
+    public function setFromSimpleXMLElement(SimpleXMLElement $properties)
+    {
+        parent::setFromSimpleXMLElement($properties);
+
+        $this->_setAttachmentChanges($properties);
+    }
 }

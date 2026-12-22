@@ -21,6 +21,9 @@
  * @property    string  $syncKey
  * @property    int     $windowSize
  * @property    array   $options
+ * @property    array|null $supported  the children of the Supported element ([MS-ASCMD] 2.2.3.179): [namespace, element
+ *                                     name] pairs, e.g. [['Contacts', 'JobTitle']]; [] for an empty Supported element,
+ *                                     null without
  */
 
 class Syncroton_Model_SyncCollection extends Syncroton_Model_AXMLEntry
@@ -241,7 +244,16 @@ class Syncroton_Model_SyncCollection extends Syncroton_Model_AXMLEntry
         }
         
         if (isset($properties->Supported)) {
-            // @todo collect supported elements
+            // the children are in the namespaces of the class, e.g. contacts:JobTitle or airsyncbase:Body
+            $supported = [];
+            foreach (dom_import_simplexml($properties->Supported)->childNodes as $element) {
+                if ($element instanceof DOMElement) {
+                    $supported[] = [preg_replace('/^uri:/', '', (string) $element->namespaceURI), $element->localName];
+                }
+            }
+            $this->_elements['supported'] = $supported;
+        } elseif (!array_key_exists('supported', $this->_elements)) {
+            $this->_elements['supported'] = null;
         }
         
         // process options

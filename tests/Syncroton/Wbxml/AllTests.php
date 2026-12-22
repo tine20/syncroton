@@ -23,6 +23,7 @@ class Syncroton_Wbxml_AllTests
         
         $suite->addTestSuite('Syncroton_Wbxml_DecoderTests');
         $suite->addTestSuite('Syncroton_Wbxml_EncoderTests');
+        $suite->addTestSuite('Syncroton_Wbxml_CodePageTests');
         
         return $suite;
     }

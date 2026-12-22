@@ -130,6 +130,14 @@ class Syncroton_Wbxml_Decoder extends Syncroton_Wbxml_Abstract
                     $length = $this->_getMultibyteUInt();
                     if($length > 0) {
                         $opaque = $this->_getOpaque($length);
+                        if ($node instanceof DOMElement && $node->namespaceURI === 'uri:AirSyncBase'
+                                && $node->localName === 'Content') {
+                            // the file of an attachment the client adds (16.0, [MS-ASAIRS] 2.2.2.15): binary data,
+                            // e.g. with NUL bytes, which a text node can't keep - base64 encoded and marked
+                            $node->setAttributeNS('uri:Syncroton', 'Syncroton:encoding', 'base64');
+                            $node->appendChild($this->_dom->createTextNode(base64_encode($opaque)));
+                            break;
+                        }
                         try {
                             // let see if we can decode it. maybe the opaque data is wbxml encoded content
                             $opaqueDataStream = fopen("php://temp", 'r+');

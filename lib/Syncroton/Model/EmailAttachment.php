@@ -27,6 +27,9 @@ class Syncroton_Model_EmailAttachment extends Syncroton_Model_AXMLEntry
     
     protected $_properties = [
         'AirSyncBase' => [
+            // 16.0: in the response to a Sync Add / Change with an attachment the client added to a draft, with the
+            // fileReference of the new attachment ([MS-ASAIRS] 2.2.2.14)
+            'clientId'                => ['type' => 'string', 'supportedSince' => '16.0'],
             'contentId'               => ['type' => 'string'],
             'contentLocation'         => ['type' => 'string'],
             'displayName'             => ['type' => 'string'],

@@ -77,9 +77,102 @@ class Syncroton_Server
      */
     protected function _handleOptions()
     {
+        $device = $this->_getOptionsDevice();
+
         $command = new Syncroton_Command_Options();
-    
-        $this->_sendHeaders($command->getHeaders());
+        $headers = $command->getHeaders($device);
+
+        if ($device !== null) {
+            $this->_setAnnouncedProtocolVersions($device, $headers['MS-ASProtocolVersions']);
+        }
+
+        $this->_sendHeaders($headers);
+    }
+
+    /**
+     * the device of an OPTIONS request
+     *
+     * The protocol versions depend on the device. The client may send its DeviceId with the OPTIONS request - without
+     * it, or for a device that is not known yet, the default versions are offered.
+     *
+     * @return Syncroton_Model_IDevice|null
+     */
+    protected function _getOptionsDevice()
+    {
+        $deviceId = $this->_request->getQuery('DeviceId');
+        if (empty($deviceId)) {
+            return null;
+        }
+
+        try {
+            if ($this->_userId !== null) {
+                return $this->_deviceBackend->getUserDevice($this->_userId, $deviceId);
+            }
+
+            // OPTIONS request without a user (not authenticated): only a DeviceId used by a single device is resolved
+            if (method_exists($this->_deviceBackend, 'getDeviceByDeviceId')) {
+                return $this->_deviceBackend->getDeviceByDeviceId($deviceId);
+            }
+        } catch (Syncroton_Exception_NotFound) {
+            // unknown device - default versions
+        }
+
+        return null;
+    }
+
+    /**
+     * remember the protocol versions the device got (OPTIONS, X-MS-RP)
+     *
+     * @param Syncroton_Model_IDevice $device
+     * @param string $versions
+     * @return Syncroton_Model_IDevice
+     */
+    protected function _setAnnouncedProtocolVersions(Syncroton_Model_IDevice $device, $versions)
+    {
+        if (isset($device->announcedProtocolVersions) && $device->announcedProtocolVersions === $versions) {
+            return $device;
+        }
+
+        $device->announcedProtocolVersions = $versions;
+
+        try {
+            return $this->_deviceBackend->update($device);
+        } catch (Exception $e) {
+            if ($this->_logger instanceof Zend_Log) {
+                $this->_logger->warn(__METHOD__ . '::' . __LINE__ . ' could not save the protocol versions of the device: '
+                    . $e->getMessage());
+            }
+            return $device;
+        }
+    }
+
+    /**
+     * the request uses a protocol version the device may not use (any more): the client is told the allowed versions
+     *
+     * NOTE: the HTTP status and whether the clients negotiate again have to be checked with real devices
+     *
+     * @param Syncroton_Model_IDevice|null $device
+     * @param string $protocolVersion
+     */
+    protected function _refuseProtocolVersion(?Syncroton_Model_IDevice $device, $protocolVersion)
+    {
+        $versions = Syncroton_ProtocolVersion::getVersionsHeader($device);
+
+        if ($this->_logger instanceof Zend_Log) {
+            $this->_logger->notice(__METHOD__ . '::' . __LINE__ . " protocol version $protocolVersion is not allowed for"
+                . " this device - allowed versions: $versions");
+        }
+
+        if ($device !== null) {
+            $this->_setAnnouncedProtocolVersions($device, $versions);
+        }
+
+        $this->_sendStatus('HTTP/1.1 400 Bad Request');
+        $this->_sendHeaders([
+            'MS-Server-ActiveSync'  => Syncroton_ProtocolVersion::getServerVersion($device),
+            'MS-ASProtocolVersions' => $versions,
+            'X-MS-RP'               => $versions,
+        ]);
     }
     
     protected function _sendHeaders(array $headers)
@@ -87,7 +180,15 @@ class Syncroton_Server
         foreach ($headers as $name => $value) {
             header($name . ': ' . $value);
         }
-    } 
+    }
+
+    /**
+     * @param string $status e.g. "HTTP/1.1 400 Bad Request"
+     */
+    protected function _sendStatus($status)
+    {
+        header($status);
+    }
     
     /**
      * handle post request
@@ -105,13 +206,40 @@ class Syncroton_Server
             if ($this->_logger instanceof Zend_Log)
                 $this->_logger->notice(__METHOD__ . '::' . __LINE__ . " command not supported: " . $requestParameters['command']);
             
-            header("HTTP/1.1 501 not implemented");
+            $this->_sendStatus("HTTP/1.1 501 not implemented");
             
             return;
         }
         
         // get user device
-        $device = $this->_getUserDevice($this->_userId, $requestParameters);
+        try {
+            $device = $this->_deviceBackend->getUserDevice($this->_userId, $requestParameters['deviceId']);
+        } catch (Syncroton_Exception_NotFound) {
+            $device = null;
+        }
+
+        if (!Syncroton_ProtocolVersion::isAllowed($requestParameters['protocolVersion'], $device)) {
+            $this->_refuseProtocolVersion($device, $requestParameters['protocolVersion']);
+
+            return;
+        }
+
+        $device = $this->_getUserDevice($this->_userId, $requestParameters, $device);
+
+        // the allowed versions changed since the device got them (e.g. the admin allowed 16.x for the device): the
+        // client is told to fetch them again (OPTIONS). Devices that never got versions of their own know the legacy ones.
+        $versions = Syncroton_ProtocolVersion::getVersionsHeader($device);
+        $announcedVersions = !empty($device->announcedProtocolVersions)
+            ? $device->announcedProtocolVersions
+            : Syncroton_ProtocolVersion::LEGACY_VERSIONS;
+        if ($announcedVersions !== $versions) {
+            if ($this->_logger instanceof Zend_Log) {
+                $this->_logger->info(__METHOD__ . '::' . __LINE__ . " protocol versions of the device changed from"
+                    . " $announcedVersions to $versions - sending X-MS-RP");
+            }
+            $this->_sendHeaders(['X-MS-RP' => $versions]);
+            $device = $this->_setAnnouncedProtocolVersions($device, $versions);
+        }
         
         if ($requestParameters['contentType'] == 'application/vnd.ms-sync.wbxml' || $requestParameters['contentType'] == 'application/vnd.ms-sync') {
             // decode wbxml request
@@ -129,7 +257,7 @@ class Syncroton_Server
             $requestBody = $this->_body;
         }
         
-        header("MS-Server-ActiveSync: 14.00.0536.000");
+        $this->_sendHeaders(['MS-Server-ActiveSync' => Syncroton_ProtocolVersion::getServerVersion($device)]);
 
         // avoid sending HTTP header "Content-Type: text/html" for empty sync responses
         ini_set('default_mimetype', 'application/vnd.ms-sync.wbxml');
@@ -146,7 +274,7 @@ class Syncroton_Server
             if ($this->_logger instanceof Zend_Log) 
                 $this->_logger->info(__METHOD__ . '::' . __LINE__ . " provisioning needed");
             
-            header("HTTP/1.1 449 Retry after sending a PROVISION command");
+            $this->_sendStatus("HTTP/1.1 449 Retry after sending a PROVISION command");
             
             if (version_compare($device->acsversion, '14.0', '>=')) {
                 $response = $sepn->domDocument;
@@ -163,7 +291,7 @@ class Syncroton_Server
             if ($this->_logger instanceof Zend_Log)
                 $this->_logger->debug(__METHOD__ . '::' . __LINE__ . " " . $e->getTraceAsString());
             
-            header("HTTP/1.1 500 Internal server error");
+            $this->_sendStatus("HTTP/1.1 500 Internal server error");
             
             return;
         }
@@ -189,7 +317,7 @@ class Syncroton_Server
                     $this->_logDomDocument(Zend_Log::DEBUG, $response, __METHOD__, __LINE__);
                 }
                 
-                header("HTTP/1.1 500 Internal server error");
+                $this->_sendStatus("HTTP/1.1 500 Internal server error");
                 
                 return;
             }
@@ -288,7 +416,9 @@ class Syncroton_Server
                 19 => 'ItemOperations',
                 20 => 'Provision',
                 21 => 'ResolveRecipients',
-                22 => 'ValidateCert'
+                22 => 'ValidateCert',
+                // 16.1 ([MS-ASHTTP] 2.2.1.1.1.1.2)
+                23 => 'Find',
             ];
             
             $requestParameters = substr($request->getRequestUri(), strpos($request->getRequestUri(), '?'));
@@ -421,12 +551,18 @@ class Syncroton_Server
      * @param mixed $deviceType
      * @param mixed $userAgent
      * @param mixed $protocolVersion
+     * @param Syncroton_Model_IDevice|null|false $device the device, if fetched already (null: not found, false: not fetched)
      * @return Syncroton_Model_Device
      */
-    protected function _getUserDevice($ownerId, $requestParameters)
+    protected function _getUserDevice($ownerId, $requestParameters, $device = false)
     {
         try {
-            $device = $this->_deviceBackend->getUserDevice($ownerId, $requestParameters['deviceId']);
+            if ($device === null) {
+                throw new Syncroton_Exception_NotFound('device not found');
+            }
+            if ($device === false) {
+                $device = $this->_deviceBackend->getUserDevice($ownerId, $requestParameters['deviceId']);
+            }
         
             $device->useragent  = $requestParameters['userAgent'];
             $device->acsversion = $requestParameters['protocolVersion'];

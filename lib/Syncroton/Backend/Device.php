@@ -62,6 +62,34 @@ class Syncroton_Backend_Device extends Syncroton_Backend_ABackend implements Syn
      *
      * @return array List of Syncroton_Model_Account objects
      */
+    /**
+     * the device with this DeviceId, of any user - for requests without a user (e.g. OPTIONS)
+     *
+     * @param string $deviceId
+     * @return Syncroton_Model_IDevice
+     * @throws Syncroton_Exception_NotFound if no device or more than one device (of different users) has the DeviceId
+     */
+    public function getDeviceByDeviceId($deviceId)
+    {
+        $select = $this->_db->select()
+            ->from($this->_tablePrefix . $this->_tableName)
+            ->where('deviceid = ?', $deviceId)
+            ->limit(2);
+
+        $rows = $this->_db->query($select)->fetchAll();
+
+        if (count($rows) !== 1) {
+            throw new Syncroton_Exception_NotFound('no unique device found');
+        }
+
+        $data = [];
+        foreach ($rows[0] as $key => $value) {
+            $data[$this->_toCamelCase($key, false)] = $value;
+        }
+
+        return new $this->_modelClassName($data);
+    }
+
     public function userAccounts($device)
     {
         return [];

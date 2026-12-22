@@ -22,6 +22,7 @@
  * @property    string   $displayName
  * @property    string   $creationTime
  * @property    string   $lastfiltertype
+ * @property    array|null $supportedfields  the Supported element of the initial Sync (property names of the model)
  * @property    string   $type
  */
 interface Syncroton_Model_IFolder

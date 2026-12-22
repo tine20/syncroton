@@ -20,6 +20,8 @@
  * @property    string  $requestId
  * @property    string  $instanceId
  * @property    string  $longId
+ * @property    Syncroton_Model_MeetingResponseSendResponse $sendResponse  16.0: send the response mail (body, proposed
+ *                                                                          times), none without it
  */
 class Syncroton_Model_MeetingResponse extends Syncroton_Model_AXMLEntry
 {
@@ -39,6 +41,12 @@ class Syncroton_Model_MeetingResponse extends Syncroton_Model_AXMLEntry
             'calendarId'    => ['type' => 'string'],
             'requestId'     => ['type' => 'string'],
             'instanceId'    => ['type' => 'datetime'],
+            // 16.0 and later: the server sends the response to the organizer only if this is set
+            'sendResponse'  => [
+                'type'           => 'container',
+                'class'          => 'Syncroton_Model_MeetingResponseSendResponse',
+                'supportedSince' => '16.0',
+            ],
         ],
         'Search' => [
             'longId'        => ['type' => 'string']

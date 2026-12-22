@@ -20,6 +20,9 @@ interface Syncroton_Data_IDataCalendar
     /**
      * set attendee status for meeting
      * 
+     * protocol version 16.0 and later: the server sends the response mail to the organizer if
+     * $request->sendResponse is set (with its body, if any), no mail without it - up to 14.1 the client sends it
+     *
      * @param  Syncroton_Model_MeetingResponse  $request  the meeting response
      * @return  string  id of new calendar entry
      */
