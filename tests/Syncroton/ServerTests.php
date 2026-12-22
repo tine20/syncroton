@@ -155,4 +155,41 @@ class Syncroton_ServerTests extends Syncroton_Command_ATestCase
         
         $this->assertEquals('AQAAAAwAAAAqAAAAAwFqAEVcT0sDMAABUgM0OHJ1NDdmaGY3Z2hmN2ZnaDQAAU4DMwABAQEB', base64_encode($result));
     }
+
+    /**
+     * a text the xml parser of the encoder refuses (here: a code point above U+10FFFF and a control character, added
+     * without the checks of Syncroton_Model_AXMLEntry) failed the whole response - and every following sync of the
+     * device, as the same entries are sent again
+     */
+    public function testEncodeResponseWithInvalidCharacters()
+    {
+        $imp = new DOMImplementation();
+        $dom = $imp->createDocument('uri:AirSync', 'Sync',
+            $imp->createDocumentType('AirSync', "-//AIRSYNC//DTD AirSync//EN", "http://www.microsoft.com/"));
+        // like Syncroton_Command_Wbxml: without it libxml escapes the texts and drops the invalid characters
+        $dom->encoding = 'utf-8';
+        $dom->documentElement->setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:Email', 'uri:Email');
+        $add = $dom->documentElement
+            ->appendChild($dom->createElementNS('uri:AirSync', 'Collections'))
+            ->appendChild($dom->createElementNS('uri:AirSync', 'Collection'))
+            ->appendChild($dom->createElementNS('uri:AirSync', 'Commands'))
+            ->appendChild($dom->createElementNS('uri:AirSync', 'Add'));
+        $add->appendChild($dom->createElementNS('uri:AirSync', 'ServerId', 'email-1'));
+        $add->appendChild($dom->createElementNS('uri:AirSync', 'ApplicationData'))
+            ->appendChild($dom->createElementNS('uri:Email', 'Subject'))
+            ->appendChild($dom->createTextNode("Sub\xF4\x90\x80\x80je\x0Bct & <more>"));
+
+        $server = new Syncroton_Server('abc1234');
+        $outputStream = (new ReflectionMethod($server, '_encodeResponse'))->invoke($server, $dom);
+
+        $this->assertIsResource($outputStream, 'the response could not be encoded');
+        rewind($outputStream);
+        $decoded = (new Syncroton_Wbxml_Decoder($outputStream))->decode();
+        $xpath = new DOMXPath($decoded);
+        $xpath->registerNamespace('AirSync', 'uri:AirSync');
+        $xpath->registerNamespace('Email', 'uri:Email');
+        $this->assertSame('email-1', $xpath->query('//AirSync:Add/AirSync:ServerId')->item(0)->nodeValue);
+        $this->assertSame("Sub\u{FFFD}je\u{FFFD}ct & <more>",
+            $xpath->query('//AirSync:Add/AirSync:ApplicationData/Email:Subject')->item(0)->nodeValue);
+    }
 }
