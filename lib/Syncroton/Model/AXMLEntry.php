@@ -270,8 +270,14 @@ abstract class Syncroton_Model_AXMLEntry extends Syncroton_Model_AEntry implemen
      */
     protected function _enforceUTF8($dirty)
     {
+        // pcre checks strictly: iconv of glibc lets byte sequences pass that are no valid UTF-8 (code points above
+        // U+10FFFF, the lead bytes \xF5 - \xFD), the xml parser of the encoder refuses them
+        if (preg_match('//u', (string)$dirty) === 1) {
+            return $dirty;
+        }
+
         if (function_exists('iconv')) {
-            if (($clean = @iconv('UTF-8', 'UTF-8//IGNORE', $dirty)) !== false) {
+            if (($clean = @iconv('UTF-8', 'UTF-8//IGNORE', $dirty)) !== false && preg_match('//u', $clean) === 1) {
                 return $clean;
             }
         }
