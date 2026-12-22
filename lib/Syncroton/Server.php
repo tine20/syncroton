@@ -305,20 +305,11 @@ class Syncroton_Server
                 $this->_sendHeaders($command->getHeaders());
             }
             
-            $outputStream = fopen("php://temp", 'r+');
-            
-            $encoder = new Syncroton_Wbxml_Encoder($outputStream, 'UTF-8', 3);
-            
-            try {
-                 $encoder->encode($response);
-            } catch (Syncroton_Wbxml_Exception $swe) {
-                if ($this->_logger instanceof Zend_Log) {
-                    $this->_logger->err(__METHOD__ . '::' . __LINE__ . " Could not encode output: " . $swe);
-                    $this->_logDomDocument(Zend_Log::DEBUG, $response, __METHOD__, __LINE__);
-                }
-                
+            $outputStream = $this->_encodeResponse($response);
+
+            if ($outputStream === null) {
                 $this->_sendStatus("HTTP/1.1 500 Internal server error");
-                
+
                 return;
             }
             
@@ -366,6 +357,104 @@ class Syncroton_Server
         }
     }
     
+    /**
+     * encode the response to wbxml
+     *
+     * a text the xml parser of the encoder refuses (no valid UTF-8, a character not allowed in xml) fails the whole
+     * response - and every following sync of the device, as the same entries are sent again. so the invalid
+     * characters get replaced and the response is encoded again
+     *
+     * @param  DOMDocument  $response
+     * @return resource|null  the stream with the wbxml, null if the response can't be encoded
+     */
+    protected function _encodeResponse(DOMDocument $response)
+    {
+        $invalidCharactersReplaced = false;
+
+        while (true) {
+            $outputStream = fopen("php://temp", 'r+');
+
+            try {
+                (new Syncroton_Wbxml_Encoder($outputStream, 'UTF-8', 3))->encode($response);
+
+                return $outputStream;
+            } catch (Syncroton_Wbxml_Exception $swe) {
+                fclose($outputStream);
+
+                if (!$invalidCharactersReplaced && $this->_replaceInvalidCharacters($response)) {
+                    if ($this->_logger instanceof Zend_Log) {
+                        $this->_logger->warn(__METHOD__ . '::' . __LINE__ . " Could not encode output: "
+                            . $swe->getMessage() . " - encoding again with the invalid characters replaced");
+                    }
+                    $invalidCharactersReplaced = true;
+
+                    continue;
+                }
+
+                if ($this->_logger instanceof Zend_Log) {
+                    $this->_logger->err(__METHOD__ . '::' . __LINE__ . " Could not encode output: " . $swe);
+                    $this->_logDomDocument(Zend_Log::DEBUG, $response, __METHOD__, __LINE__);
+                }
+
+                return null;
+            }
+        }
+    }
+
+    /**
+     * replace what the xml parser refuses in the texts of the document by U+FFFD: byte sequences that are no valid
+     * UTF-8 and characters not allowed in xml (control characters, U+FFFE, U+FFFF)
+     *
+     * @param  DOMDocument  $dom
+     * @return bool  whether a text was changed
+     */
+    protected function _replaceInvalidCharacters(DOMDocument $dom)
+    {
+        $replaced = false;
+
+        foreach ((new DOMXPath($dom))->query('//text()') as $textNode) {
+            // ENT_SUBSTITUTE replaces invalid UTF-8, ENT_DISALLOWED the characters not allowed in xml 1.0
+            $clean = html_entity_decode(
+                htmlspecialchars($textNode->data, ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, 'UTF-8'),
+                ENT_XML1 | ENT_QUOTES,
+                'UTF-8'
+            );
+
+            if ($clean === $textNode->data) {
+                continue;
+            }
+
+            $textNode->data = $clean;
+            $replaced = true;
+
+            if ($this->_logger instanceof Zend_Log) {
+                $this->_logger->warn(__METHOD__ . '::' . __LINE__ . ' replaced invalid characters in '
+                    . $textNode->parentNode->nodeName . $this->_getServerIdOfNode($textNode));
+            }
+        }
+
+        return $replaced;
+    }
+
+    /**
+     * the ServerId of the entry a node belongs to (for the log)
+     *
+     * @param  DOMNode  $node
+     * @return string  " of entry <ServerId>" or "" if the node is not part of an entry
+     */
+    protected function _getServerIdOfNode(DOMNode $node)
+    {
+        for ($parent = $node->parentNode; $parent instanceof DOMElement; $parent = $parent->parentNode) {
+            foreach ($parent->childNodes as $child) {
+                if ($child instanceof DOMElement && $child->localName === 'ServerId') {
+                    return ' of entry ' . $child->textContent;
+                }
+            }
+        }
+
+        return '';
+    }
+
     /**
      * write (possible big) DOMDocument in smaller chunks to log file
      * 
