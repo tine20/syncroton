@@ -357,4 +357,49 @@ class Syncroton_Model_EmailTests extends Syncroton_Model_ATestCase
             $this->assertSame(1, $xpath->query('//AirSyncBase:Attachment/AirSyncBase:FileReference')->length);
         }
     }
+
+    /**
+     * byte sequences that are no valid UTF-8, but pass iconv of glibc: a code point above U+10FFFF, the lead byte
+     * \xF5 and a 5 byte sequence - the xml parser of the encoder refused them ("XML error: Invalid character")
+     */
+    public function testAppendXmlInvalidUtf8()
+    {
+        $imp     = new DOMImplementation();
+        $dtd     = $imp->createDocumentType('AirSync', "-//AIRSYNC//DTD AirSync//EN", "http://www.microsoft.com/");
+        $testDoc = $imp->createDocument('uri:AirSync', 'Sync', $dtd);
+        $testDoc->encoding = 'utf-8';
+        $appData = $testDoc->documentElement->appendChild($testDoc->createElementNS('uri:AirSync', 'ApplicationData'));
+
+        $email = new Syncroton_Model_Email([
+            'subject' => "Sub\xF4\x90\x80\x80ject",
+            'from'    => "fr\xF8\x88\x80\x80\x80om@example.com",
+            'body'    => new Syncroton_Model_EmailBody([
+                'type' => Syncroton_Model_EmailBody::TYPE_PLAINTEXT,
+                'data' => "Hällo\xF5\x80\x80\x80 Welt",
+            ]),
+        ]);
+        $this->_testDevice->acsversion = '14.1';
+        $email->appendXML($appData, $this->_testDevice);
+
+        $xpath = new DOMXPath($testDoc);
+        $xpath->registerNamespace('Email', 'uri:Email');
+        $xpath->registerNamespace('AirSyncBase', 'uri:AirSyncBase');
+        foreach ([
+            '//Email:Subject'                     => ['Sub', 'ject'],
+            '//Email:From'                        => ['fr', 'om@example.com'],
+            '//AirSyncBase:Body/AirSyncBase:Data' => ['Hällo', ' Welt'],
+        ] as $query => [$start, $end]) {
+            $value = $xpath->query($query)->item(0)->nodeValue;
+            $this->assertSame(1, preg_match('//u', $value), $query . ' is no valid UTF-8: ' . bin2hex($value));
+            $this->assertStringStartsWith($start, $value, $query);
+            $this->assertStringEndsWith($end, $value, $query);
+        }
+
+        $outputStream = fopen("php://temp", 'r+');
+        $encoder = new Syncroton_Wbxml_Encoder($outputStream, 'UTF-8', 3);
+        $encoder->encode($testDoc);
+
+        rewind($outputStream);
+        $this->assertStringContainsString(' Welt', stream_get_contents($outputStream));
+    }
 }
